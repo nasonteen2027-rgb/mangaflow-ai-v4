@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111827">
+<title>MangaFlow AI</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d32;--line:#293653;--text:#f4f6ff;--muted:#aab5ce;--accent:#8b7cff;--accent2:#4ed6c4}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 15% 0,#25214b 0,transparent 38%),var(--bg);color:var(--text);font:16px system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh}
+main{width:min(760px,100%);margin:auto;padding:28px 18px 60px}.brand{display:flex;align-items:center;gap:12px;margin:12px 0 28px}.logo{width:46px;height:46px;border-radius:15px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-size:25px;color:#111827;font-weight:900}.brand strong{font-size:20px;letter-spacing:.2px}.brand small{display:block;color:var(--muted);font-size:12px}
+h1{font-size:clamp(28px,7vw,42px);line-height:1.12;margin:0 0 12px}p{color:var(--muted);line-height:1.65}.panel{margin-top:24px;background:linear-gradient(180deg,#19223a,#121a2d);border:1px solid var(--line);border-radius:22px;padding:20px;box-shadow:0 18px 60px #0005}
+label{display:block;font-weight:650;margin:0 0 9px}input,select{width:100%;background:#0d1426;border:1px solid #34415f;border-radius:13px;color:var(--text);padding:15px;font:inherit;outline:none}input:focus,select:focus{border-color:var(--accent)}
+.actions{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}button{border:0;border-radius:13px;padding:14px 18px;font:inherit;font-weight:750;cursor:pointer}.primary{background:linear-gradient(110deg,var(--accent),#6bafff);color:#101326;flex:1}.secondary{background:#26324d;color:var(--text)}.hint{font-size:13px;margin:10px 2px 0}.status{display:none;margin-top:16px;border:1px solid #46547a;border-radius:12px;padding:13px;color:#dce5ff;background:#101a30;line-height:1.5}
+.steps{display:grid;gap:12px;margin-top:22px}.step{display:flex;gap:12px;align-items:flex-start}.num{flex:0 0 30px;height:30px;border-radius:10px;background:#29264d;color:#c9c1ff;display:grid;place-items:center;font-weight:800}.step b{display:block;margin-bottom:3px}.step span{font-size:14px;color:var(--muted);line-height:1.5}
+.notice{border-left:3px solid #e8b85c;padding:10px 13px;background:#292316;border-radius:0 10px 10px 0;color:#f5dfb2;font-size:13px;line-height:1.6;margin-top:20px}
+footer{text-align:center;color:#71809f;font-size:12px;margin-top:28px}
+</style>
+</head>
+<body><main>
+<div class="brand"><div class="logo">漫</div><div><strong>MangaFlow AI</strong><small>อ่านมังงะต่างภาษาให้เข้าใจง่ายขึ้น</small></div></div>
+<h1>แปลมังงะให้อ่าน<br>เป็นภาษาไทย</h1>
+<p>วางลิงก์ตอนที่ต้องการ แล้วเตรียมส่งต่อเข้าสู่ระบบแปลภาพ เมื่อเชื่อมต่อระบบประมวลผลแล้ว</p>
+<section class="panel">
+<label for="chapter">ลิงก์หน้าตอนมังงะ</label>
+<input id="chapter" type="url" inputmode="url" placeholder="https://example.com/chapter/..." autocomplete="url">
+<div class="actions">
+<button class="primary" id="start">เริ่มแปลเป็นภาษาไทย</button>
+<button class="secondary" id="paste" type="button">วางลิงก์</button>
+</div>
+<div class="hint">ภาษาปลายทาง: ไทย · โหมด: แทนที่ข้อความเดิม</div>
+<div class="status" id="status" role="status"></div>
+<div class="steps">
+<div class="step"><div class="num">1</div><div><b>ใส่ลิงก์ตอน</b><span>ใช้ URL ของหน้าตอนที่ต้องการอ่าน</span></div></div>
+<div class="step"><div class="num">2</div><div><b>ดึงภาพและอ่านข้อความ</b><span>ระบบจริงต้องเชื่อมตัวดึงภาพ, OCR และตัวแปลภาษา</span></div></div>
+<div class="step"><div class="num">3</div><div><b>ลบข้อความเดิมและใส่ภาษาไทย</b><span>ต้องมีระบบจัดการภาพ (inpainting) ก่อนแสดงผล</span></div></div>
+</div>
+<div class="notice"><b>สถานะต้นแบบ:</b> หน้านี้เป็นหน้าตาและตัวตรวจสอบลิงก์เท่านั้น ยังไม่ได้เชื่อมระบบดึงภาพ, OCR, AI แปลภาษา หรือแก้ไขภาพ จึงยังไม่สามารถแปลตอนจริงได้ และบางเว็บไซต์อาจบล็อกการเข้าถึงจากระบบภายนอก</div>
+</section>
+<footer>MangaFlow AI · Prototype</footer>
+</main>
+<script>
+const field=document.getElementById('chapter'),statusBox=document.getElementById('status');
+document.getElementById('paste').addEventListener('click',async()=>{try{field.value=await navigator.clipboard.readText();show('วางลิงก์แล้ว ตรวจสอบให้ถูกต้องก่อนกดเริ่มแปล');}catch(e){field.focus();show('เบราว์เซอร์ไม่อนุญาตให้วางอัตโนมัติ แตะช่องลิงก์ค้างไว้แล้วเลือก “วาง”');}});
+document.getElementById('start').addEventListener('click',()=>{let v=field.value.trim();try{let u=new URL(v);if(!/^https?:$/.test(u.protocol))throw 0;show('ลิงก์รูปแบบถูกต้อง: '+u.hostname+' แต่ระบบแปลภาพยังไม่พร้อมใช้งานในต้นแบบนี้');}catch(e){show('กรุณาใส่ URL ที่ถูกต้อง โดยขึ้นต้นด้วย https:// หรือ http://');}});
+function show(t){statusBox.style.display='block';statusBox.textContent=t;}
+</script></body></html>
