@@ -1,73 +1,185 @@
-const json = (body, status=200) => new Response(JSON.stringify(body), {
-  status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }
-});
-function decode(s) {
-  return s.replace(/&amp;/g,"&").replace(/&#x2F;/gi,"/").replace(/&quot;/g,'"')
-    .replace(/\\u0026/g,"&").replace(/\\u003d/g,"=").replace(/\\\//g,"/");
-}
-function validPublicUrl(value) {
-  let u; try { u = new URL(value); } catch { return false; }
-  if (u.protocol !== "https:") return false;
-  const host = u.hostname.toLowerCase();
-  if (host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "::1") return false;
-  return true;
-}
-function extractImages(html, base) {
-  const found = new Set();
-  const attrNames = ["src","data-src","data-original","data-lazy-src","data-url","data-image","data-cfsrc"];
-  const tagRe = /<(?:img|source)\b[^>]*>/gi;
-  for (const tag of html.match(tagRe) || []) {
-    for (const name of attrNames) {
-      const re = new RegExp("\\b"+name+"\\s*=\\s*['\\\"]([^'\\\"]+)['\\\"]","i");
-      const m = tag.match(re); if (m) add(m[1]);
+
+const API = "https://api.mangadex.org";
+const MAX_PAGES = 120;
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store"
     }
-    const ss = tag.match(/\bsrcset\s*=\s*['"]([^'"]+)['"]/i);
-    if (ss) for (const part of ss[1].split(",")) add(part.trim().split(/\s+/)[0]);
-  }
-  // Common JSON fields used by chapter readers
-  const patterns = [
-    /"(?:url|src|image|imageUrl|image_url|original|content)"\s*:\s*"([^"]+\.(?:jpe?g|png|webp)(?:\?[^"]*)?)"/gi,
-    /https?:\\?\/\\?\/[^"'\\\s<>]+?\.(?:jpe?g|png|webp)(?:\?[^"'\\\s<>]*)?/gi
-  ];
-  for (const re of patterns) for (const m of html.matchAll(re)) add(m[1] || m[0]);
-  function add(raw) {
-    if (!raw || /^(data:|blob:|javascript:)/i.test(raw)) return;
-    raw = decode(raw.trim());
-    try {
-      const u = new URL(raw, base);
-      if (!validPublicUrl(u.href)) return;
-      if (!/\.(jpe?g|png|webp)(?:$|\?)/i.test(u.href)) return;
-      if (/logo|avatar|icon|banner|cover|thumb/i.test(u.pathname)) return;
-      found.add(u.href);
-    } catch {}
-  }
-  return [...found].slice(0, 60);
-}
-export default async (req) => {
-  if (req.method !== "POST") return json({error:"Method not allowed"},405);
+  });
+
+function getChapterId(value) {
+  let url;
+
   try {
-    const {url} = await req.json();
-    let u; try { u = new URL(url); } catch { return json({error:"URL ไม่ถูกต้อง"},400); }
-    if (u.protocol !== "https:" || !["comix.st","www.comix.st"].includes(u.hostname.toLowerCase()))
-      return json({error:"เวอร์ชันทดสอบนี้อนุญาตเฉพาะลิงก์ HTTPS จาก comix.st"},400);
-    const controller = new AbortController();
-    const timer = setTimeout(()=>controller.abort(),12000);
-    let response;
-    try {
-      response = await fetch(u.href,{headers:{
-        "User-Agent":"Mozilla/5.0 (compatible; MangaFlowAI/0.4; personal-reader)",
-        "Accept":"text/html,application/xhtml+xml",
-        "Accept-Language":"en-US,en;q=0.8"
-      },signal:controller.signal,redirect:"follow"});
-    } finally { clearTimeout(timer); }
-    if (!response.ok) return json({error:`Comix.st ตอบกลับ HTTP ${response.status} ระบบจึงอ่านหน้าตอนไม่ได้`},502);
-    const type=response.headers.get("content-type")||"";
-    if (!type.includes("text/html")) return json({error:"หน้าที่ได้รับไม่ใช่ HTML ของหน้าตอน"},502);
-    const html=await response.text();
-    const images=extractImages(html,response.url||u.href);
-    if (!images.length) return json({error:"Comix.st ไม่ได้เปิดเผย URL ภาพใน HTML ที่ระบบเข้าถึงได้ อาจต้องใช้ JavaScript หรือมีข้อจำกัดการเข้าถึง"},422);
-    return json({images,source:"comix.st"});
-  } catch(e) {
-    return json({error:e.name==="AbortError"?"หมดเวลารอคำตอบจาก Comix.st":(e.message||"ไม่สามารถอ่านหน้าตอนได้")},502);
+    url = new URL(value);
+  } catch {
+    throw new Error("ลิงก์ไม่ถูกต้อง");
   }
-};
+
+  if (
+    url.protocol !== "https:" ||
+    !["mangadex.org", "www.mangadex.org"].includes(
+      url.hostname.toLowerCase()
+    )
+  ) {
+    throw new Error(
+      "เวอร์ชันนี้รองรับเฉพาะลิงก์ตอนจาก MangaDex"
+    );
+  }
+
+  const match = url.pathname.match(
+    /^\/chapter\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i
+  );
+
+  if (!match) {
+    throw new Error(
+      "ไม่พบรหัสตอนในลิงก์ กรุณาใช้ลิงก์รูปแบบ mangadex.org/chapter/..."
+    );
+  }
+
+  return match[1];
+}
+
+async function fetchJson(url, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    timeoutMs
+  );
+
+  try {
+    const response = await fetch(url, {
+      method: "GET",
+      headers: {
+        "Accept": "application/json",
+        "User-Agent": "MangaFlowAI/1.0"
+      },
+      signal: controller.signal,
+      redirect: "follow"
+    });
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new Error("ไม่พบตอนนี้ใน MangaDex");
+      }
+
+      if (response.status === 429) {
+        throw new Error(
+          "MangaDex จำกัดจำนวนคำขอ กรุณารอสักครู่แล้วลองใหม่"
+        );
+      }
+
+      throw new Error(
+        `MangaDex API ตอบกลับ HTTP ${response.status}`
+      );
+    }
+
+    return await response.json();
+
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error("หมดเวลารอ MangaDex ตอบกลับ");
+    }
+
+    throw error;
+
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function makeImageUrls(data) {
+  const base = new URL(data.baseUrl);
+
+  if (
+    base.protocol !== "https:" ||
+    base.hostname.toLowerCase() !== "uploads.mangadex.org"
+  ) {
+    throw new Error(
+      "เซิร์ฟเวอร์ภาพไม่ใช่โดเมนที่อนุญาตของ MangaDex"
+    );
+  }
+
+  const chapter = data.chapter;
+
+  if (
+    !chapter ||
+    typeof chapter.hash !== "string" ||
+    !/^[a-f0-9]+$/i.test(chapter.hash)
+  ) {
+    throw new Error("ข้อมูลรหัสภาพของตอนนี้ไม่ถูกต้อง");
+  }
+
+  const files = Array.isArray(chapter.data)
+    ? chapter.data
+    : [];
+
+  if (!files.length) {
+    throw new Error("MangaDex ไม่พบไฟล์ภาพของตอนนี้");
+  }
+
+  return files
+    .slice(0, MAX_PAGES)
+    .filter(
+      name =>
+        typeof name === "string" &&
+        /^[a-zA-Z0-9._-]+$/.test(name)
+    )
+    .map(name =>
+      `${base.origin}/data/${chapter.hash}/${encodeURIComponent(name)}`
+    );
+}
+
+export default async function handler(req) {
+  if (req.method !== "POST") {
+    return json(
+      { error: "Method not allowed" },
+      405
+    );
+  }
+
+  try {
+    const body = await req.json();
+    const chapterId = getChapterId(body.url);
+
+    const result = await fetchJson(
+      `${API}/at-home/server/${chapterId}`
+    );
+
+    if (
+      result.result !== "ok" ||
+      !result.baseUrl ||
+      !result.chapter
+    ) {
+      throw new Error(
+        result.errors?.[0]?.detail ||
+        "MangaDex ไม่สามารถส่งข้อมูลภาพของตอนนี้ได้"
+      );
+    }
+
+    const images = makeImageUrls(result);
+
+    if (!images.length) {
+      throw new Error("ไม่พบภาพที่สามารถแสดงได้");
+    }
+
+    return json({
+      images,
+      source: "mangadex",
+      count: images.length
+    });
+
+  } catch (error) {
+    return json(
+      {
+        error: error.message ||
+          "เกิดข้อผิดพลาดในการดึงภาพ"
+      },
+      502
+    );
+  }
+}
