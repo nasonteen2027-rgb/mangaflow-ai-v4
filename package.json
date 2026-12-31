@@ -1,0 +1,6 @@
+{
+  "name": "mangaflow-ai-v4",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "echo MangaFlow AI v4 ready" }
+}
